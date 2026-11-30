@@ -10,6 +10,12 @@ import {
 import { generateBookReport, generatePublisherReport } from "@/lib/reportGenerator";
 import { toast } from "@/lib/notify";
 
+// "2026-11-29" → "11월 29일"
+function formatKoreanDate(isoDate) {
+  const [, month, day] = (isoDate || "").split("-").map(Number);
+  return month && day ? `${month}월 ${day}일` : isoDate;
+}
+
 const PLATFORMS = [
   { id: "kyobo", name: "교보문고", color: "#1E40AF", url: "https://www.kyobobook.co.kr/" },
   { id: "yes24", name: "예스24", color: "#FF6B00", url: "http://www.yes24.com/" },
@@ -71,6 +77,9 @@ export default function BestsellerPage() {
     return koreaTime.toISOString().split('T')[0];
   });
 
+  // 실제로 보여 주는 순위의 날짜(고른 날이 수집 전이면 그 전 수집일)
+  const [servedDate, setServedDate] = useState(null);
+  const [loadError, setLoadError] = useState(false);
   const [selectedBook, setSelectedBook] = useState(null);
   const [bookDetails, setBookDetails] = useState(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
@@ -151,10 +160,22 @@ export default function BestsellerPage() {
 
   async function fetchAllData() {
     setLoading(true);
-    const res = await fetch(
-      `/api/bestseller?category=${encodeURIComponent(selectedCategory)}&date=${selectedDate}`
-    );
-    const data = res.ok ? await res.json() : [];
+    setLoadError(false);
+    let data = [];
+    let servedDate = selectedDate;
+    try {
+      const res = await fetch(
+        `/api/bestseller?category=${encodeURIComponent(selectedCategory)}&date=${selectedDate}&fallback=1`
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      data = await res.json();
+      servedDate = res.headers.get("X-Snapshot-Date") || selectedDate;
+    } catch (err) {
+      console.error("Failed to load bestsellers:", err);
+      setLoadError(true);
+    }
+    // 고른 날 순위가 아직 없으면(수집 전) API 가 가장 최근 수집일 순위를 준다
+    setServedDate(servedDate);
 
     const grouped = {};
     PLATFORMS.forEach(p => {
@@ -182,6 +203,8 @@ export default function BestsellerPage() {
         .slice(0, 5);
       
       setPublisherInsights({ topPublishers, allBooks: data });
+    } else {
+      setPublisherInsights(null);
     }
     
     setLoading(false);
@@ -515,6 +538,21 @@ export default function BestsellerPage() {
               </div>
             </div>
 
+            {/* 고른 날 순위가 아직 수집 전이면 어느 날 순위인지 밝힌다 */}
+            {!loading && !loadError && servedDate && servedDate !== selectedDate && (
+              <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-900">
+                <span>
+                  <b>{formatKoreanDate(selectedDate)}</b> 순위는 아직 수집 전이라 <b>{formatKoreanDate(servedDate)}</b> 순위를 보여 드립니다.
+                </span>
+                <button
+                  onClick={() => setSelectedDate(servedDate)}
+                  className="font-bold underline underline-offset-2 hover:text-amber-700"
+                >
+                  {formatKoreanDate(servedDate)}로 맞추기
+                </button>
+              </div>
+            )}
+
             {/* Publisher Insights Summary (Visible when publisher is set) */}
             {publisherHighlight && publisherInsights && (() => {
               const matchedBooks = publisherInsights.allBooks.filter(item => item.bw_books.publisher?.includes(publisherHighlight));
@@ -639,7 +677,7 @@ export default function BestsellerPage() {
                             </div>
                           );
                         })
-                      ) : <div className="h-full flex items-center justify-center text-sm text-gray-300">데이터가 없습니다.</div>}
+                      ) : <div className="h-full flex items-center justify-center px-4 text-center text-sm text-gray-400">{loadError ? "순위를 불러오지 못했습니다. 잠시 뒤 새로고침해 주세요." : "이 날짜의 순위가 없습니다."}</div>}
                     </div>
                   </div>
                 );

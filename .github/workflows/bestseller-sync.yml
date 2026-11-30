@@ -2,8 +2,8 @@ name: Bestseller Data Sync
 
 on:
   schedule:
-    # 6:00 AM KST is 9:00 PM UTC (21:00)
-    - cron: '0 21 * * *'
+    # 06:37 KST = 21:37 UTC. 정각(:00)은 GitHub 예약 실행이 가장 많이 밀린다 — 0 21 이 실제로는 10~14시 KST 에 돌았다.
+    - cron: '37 21 * * *'
   workflow_dispatch: # Allow manual trigger
 
 jobs:
