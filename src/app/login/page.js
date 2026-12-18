@@ -109,7 +109,7 @@ export default function LoginPage() {
 
         if (taken) {
             setEmailAvailable(false);
-            setMessage("이미 가입된 이메일입니다. 아이디 찾기를 이용해주세요.");
+            setMessage("이미 가입된 이메일입니다. 이메일 주소로 로그인하거나 비밀번호 찾기를 이용해 주세요.");
         } else {
             setEmailAvailable(true);
             setMessage("사용 가능한 이메일입니다.");
