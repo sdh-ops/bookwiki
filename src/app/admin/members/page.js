@@ -2,8 +2,10 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { supabase } from "@/lib/supabase";
-import { fetchAccountDirectory } from "@/lib/account";
 import { kstDateLabel, kstDateTimeLabel } from "@/lib/date";
+import { toast } from "@/lib/notify";
+import { toCsv, downloadCsv } from "@/lib/csv";
+import { loadMembers, MEMBER_EXPORT_COLUMNS } from "./loadMembers";
 
 export default function AdminMembersPage() {
     const [members, setMembers] = useState([]);
@@ -21,125 +23,24 @@ export default function AdminMembersPage() {
     async function fetchMembers() {
         setLoading(true);
         try {
-            // 1. Fetch Profiles (Members)
-            const { data: profiles, error: pError } = await supabase
-                .from("profiles")
-                .select("id, nickname, created_at, updated_at");
-            
-            if (pError) throw pError;
-
-            // 2. Fetch Admins
-            const { data: admins, error: aError } = await supabase
-                .from("bw_admins")
-                .select("email");
-            
-            if (aError) throw aError;
-            const adminEmails = new Set(admins.map(a => a.email));
-
-            // 3. Fetch User Emails from auth (Note: We might not have direct access to auth.users in client, 
-            // but we can assume email is in profiles or bw_usernames if they exist)
-            // Let's check bw_usernames as it seems to map email to id
-            const usernames = await fetchAccountDirectory();
-            const emailMap = {};
-            usernames?.forEach(u => emailMap[u.id] = u.email);
-
-            // 4. Fetch Post Counts
-            const { data: posts } = await supabase
-                .from("bw_posts")
-                .select("user_id, author");
-            
-            // 5. Fetch Comment Counts
-            const { data: comments } = await supabase
-                .from("bw_comments")
-                .select("user_id, author");
-
-            // Aggregate Counts
-            const postCountMap = {};
-            const commentCountMap = {};
-            const lastActivityMap = {};
-            const firstActivityMap = {};
-
-            // Helper to update activity maps
-            const updateActivity = (id, date) => {
-                if (!date) return;
-                const d = new Date(date).getTime();
-                if (!lastActivityMap[id] || d > lastActivityMap[id]) lastActivityMap[id] = d;
-                if (!firstActivityMap[id] || d < firstActivityMap[id]) firstActivityMap[id] = d;
-            };
-
-            // Process Posts
-            posts?.forEach(p => {
-                const key = p.user_id || `guest_${p.author}`;
-                postCountMap[key] = (postCountMap[key] || 0) + 1;
-                // Since we can't easily get post date here without fetching it, 
-                // we'll fetch counts separately or just skip activity date for now if it's too much data.
-                // Actually, let's fetch counts with dates if possible. 
-            });
-
-            // Re-fetch for counts and dates to be more accurate
-            const { data: postData } = await supabase.from("bw_posts").select("user_id, author, created_at");
-            postData?.forEach(p => {
-                const key = p.user_id || `guest_${p.author}`;
-                postCountMap[key] = (postCountMap[key] || 0) + 1;
-                updateActivity(key, p.created_at);
-            });
-
-            const { data: commentData } = await supabase.from("bw_comments").select("user_id, author, created_at");
-            commentData?.forEach(c => {
-                const key = c.user_id || `guest_${c.author}`;
-                commentCountMap[key] = (commentCountMap[key] || 0) + 1;
-                updateActivity(key, c.created_at);
-            });
-
-            // Combine Data
-            const memberList = [];
-
-            // Add registered users
-            profiles.forEach(p => {
-                const email = emailMap[p.id] || "알 수 없음";
-                if (adminEmails.has(email)) return; // Skip admins
-
-                memberList.push({
-                    id: p.id,
-                    email: email,
-                    nickname: p.nickname || "N/A",
-                    role: "회원",
-                    joinDate: p.created_at,
-                    postCount: postCountMap[p.id] || 0,
-                    commentCount: commentCountMap[p.id] || 0,
-                    lastVisit: lastActivityMap[p.id] ? new Date(lastActivityMap[p.id]).toISOString() : null,
-                    isGuest: false
-                });
-            });
-
-            // Add unique guests
-            const guestKeys = new Set([
-                ...Object.keys(postCountMap).filter(k => k.startsWith("guest_")),
-                ...Object.keys(commentCountMap).filter(k => k.startsWith("guest_"))
-            ]);
-
-            guestKeys.forEach(gk => {
-                const nickname = gk.replace("guest_", "");
-                memberList.push({
-                    id: gk,
-                    email: "비회원",
-                    nickname: nickname,
-                    role: "비회원",
-                    joinDate: firstActivityMap[gk] ? new Date(firstActivityMap[gk]).toISOString() : null,
-                    postCount: postCountMap[gk] || 0,
-                    commentCount: commentCountMap[gk] || 0,
-                    lastVisit: lastActivityMap[gk] ? new Date(lastActivityMap[gk]).toISOString() : null,
-                    isGuest: true
-                });
-            });
-
-            setMembers(memberList);
+            setMembers(await loadMembers());
         } catch (err) {
-            console.error("Error fetching members:", err);
+            console.error("[admin/members] load:", err);
+            toast(`회원 목록을 불러오지 못했습니다. 새로고침을 눌러 다시 시도해 주세요. (${err.message})`, "error");
         } finally {
             setLoading(false);
         }
     }
+
+    const handleExport = () => {
+        if (sortedMembers.length === 0) {
+            toast("내보낼 회원이 없습니다. 검색어나 구분 필터를 확인해 주세요.", "error");
+            return;
+        }
+        const today = kstDateLabel(new Date().toISOString());
+        downloadCsv(`북위키_회원목록_${today}`, toCsv(MEMBER_EXPORT_COLUMNS, sortedMembers));
+        toast(`${sortedMembers.length.toLocaleString()}명을 엑셀(CSV)로 내려받았습니다.`);
+    };
 
     const handleSort = (key) => {
         let direction = 'asc';
@@ -158,8 +59,9 @@ export default function AdminMembersPage() {
         }
         if (searchTerm) {
             items = items.filter(m => 
-                m.nickname.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                m.email.toLowerCase().includes(searchTerm.toLowerCase())
+                m.nickname.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                m.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                m.username.toLowerCase().includes(searchTerm.toLowerCase())
             );
         }
 
@@ -181,7 +83,7 @@ export default function AdminMembersPage() {
 
     const handleEditNickname = async (member) => {
         if (member.isGuest) {
-            alert("비회원 닉네임은 수정할 수 없습니다.");
+            toast("비회원 닉네임은 수정할 수 없습니다.", "error");
             return;
         }
         setEditingId(member.id);
@@ -197,7 +99,7 @@ export default function AdminMembersPage() {
             .eq("id", id);
 
         if (error) {
-            alert("수정 실패: " + error.message);
+            toast(`닉네임을 바꾸지 못했습니다: ${error.message}`, "error");
         } else {
             setEditingId(null);
             fetchMembers();
@@ -213,7 +115,7 @@ export default function AdminMembersPage() {
                 <div className="flex-1 relative">
                     <input
                         type="text"
-                        placeholder="이메일 또는 닉네임 검색..."
+                        placeholder="아이디·이메일·닉네임 검색..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                         className="w-full pl-10 pr-4 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-[#355E3B]"
@@ -235,6 +137,14 @@ export default function AdminMembersPage() {
                 >
                   새로고침
                 </button>
+                <button
+                  type="button"
+                  onClick={handleExport}
+                  disabled={loading}
+                  className="px-4 py-2 bg-[#355E3B] hover:bg-[#2b4c30] disabled:opacity-50 text-white rounded-lg text-sm font-bold transition-colors"
+                >
+                  엑셀 내려받기 ({sortedMembers.length.toLocaleString()}명)
+                </button>
             </div>
 
             {/* Table */}
@@ -243,7 +153,8 @@ export default function AdminMembersPage() {
                     <table className="w-full text-left text-sm border-collapse">
                         <thead className="bg-gray-50 text-gray-500 font-bold border-b border-gray-100">
                             <tr>
-                                <th onClick={() => handleSort('email')} className="px-6 py-4 cursor-pointer hover:bg-gray-100 transition-colors">아이디 (이메일)</th>
+                                <th onClick={() => handleSort('username')} className="px-6 py-4 cursor-pointer hover:bg-gray-100 transition-colors">아이디</th>
+                                <th onClick={() => handleSort('email')} className="px-6 py-4 cursor-pointer hover:bg-gray-100 transition-colors">이메일</th>
                                 <th onClick={() => handleSort('nickname')} className="px-6 py-4 cursor-pointer hover:bg-gray-100 transition-colors">닉네임</th>
                                 <th onClick={() => handleSort('role')} className="px-6 py-4 cursor-pointer hover:bg-gray-100 transition-colors">구분</th>
                                 <th onClick={() => handleSort('joinDate')} className="px-6 py-4 cursor-pointer hover:bg-gray-100 transition-colors">가입/첫활동</th>
@@ -256,13 +167,16 @@ export default function AdminMembersPage() {
                         <tbody className="divide-y divide-gray-100">
                             {loading ? (
                                 <tr>
-                                    <td colSpan="8" className="px-6 py-20 text-center text-gray-400">데이터를 불러오는 중입니다...</td>
+                                    <td colSpan="9" className="px-6 py-20 text-center text-gray-400">데이터를 불러오는 중입니다...</td>
                                 </tr>
                             ) : sortedMembers.length > 0 ? (
                                 sortedMembers.map((m) => (
                                     <tr key={m.id} className="hover:bg-gray-50/50 transition-colors">
                                         <td className="px-6 py-4">
-                                            <span className="font-medium text-gray-700">{m.email}</span>
+                                            <span className="font-medium text-gray-700">{m.username || "-"}</span>
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <span className="text-gray-600">{m.email}</span>
                                         </td>
                                         <td className="px-6 py-4">
                                             {editingId === m.id ? (
@@ -316,7 +230,7 @@ export default function AdminMembersPage() {
                                 ))
                             ) : (
                                 <tr>
-                                    <td colSpan="8" className="px-6 py-20 text-center text-gray-400">내역이 없습니다.</td>
+                                    <td colSpan="9" className="px-6 py-20 text-center text-gray-400">내역이 없습니다.</td>
                                 </tr>
                             )}
                         </tbody>

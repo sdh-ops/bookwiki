@@ -15,6 +15,7 @@ import Modal, { ModalActions } from "@/components/Modal";
 import { MemberBadge } from "@/components/board/PostListItems";
 import PostBody from "@/components/post/PostBody";
 import CommentSection from "@/components/post/CommentSection";
+import AdminPostTools from "@/components/post/AdminPostTools";
 import { PostTopBar, PostBottomNav, sharePost } from "@/components/post/PostNav";
 
 function useViewer() {
@@ -317,6 +318,8 @@ export default function PostDetailClient({ id, initialPost, initialNeighbors }) 
           </header>
 
           <PostBody post={post} postId={id} user={user || null} />
+
+          {isAdmin && <AdminPostTools post={post} />}
 
           {/* 본문과 댓글 사이 — 체류가 가장 긴 자리 */}
           <Banner placement="post_bottom" />

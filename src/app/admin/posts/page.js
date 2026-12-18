@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { exportPostCommenters } from "@/components/post/AdminPostTools";
 import { kstDateLabel, shortWithWeekday } from "@/lib/date";
 import { isJobPinned, daysUntilDeadline, daysSinceUpload, OPEN_ENDED_PIN_DAYS } from "@/lib/jobPin";
 import { refreshPostCache } from "@/lib/postCache";
@@ -281,7 +282,7 @@ export default function AdminPostsPage() {
                                 <th className="px-3 md:px-4 py-3 w-16 text-center hidden lg:table-cell">조회</th>
                                 <th className="px-3 md:px-4 py-3 w-24 text-center">작성일</th>
                                 <th className="px-3 md:px-4 py-3 w-32 text-center whitespace-nowrap">마감일</th>
-                                <th className="px-3 md:px-4 py-3 w-28 text-center">관리</th>
+                                <th className="px-3 md:px-4 py-3 w-36 text-center">관리</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
@@ -340,6 +341,14 @@ export default function AdminPostsPage() {
                                                     }`}
                                                 >
                                                     {post.is_auto ? "직접" : "자동"}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => exportPostCommenters(post)}
+                                                    title="댓글 작성자 엑셀(CSV) 내려받기"
+                                                    className="px-1.5 py-1 text-[10px] rounded bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                                                >
+                                                    명단
                                                 </button>
                                                 <button
                                                     onClick={() => deletePost(post.id)}
