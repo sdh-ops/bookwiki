@@ -245,8 +245,13 @@ export default function LoginPage() {
 
         if (error) {
             // 상세 에러 메시지
-            if (error.message.includes("already registered") || error.message.includes("email_address_invalid")) {
-                setMessage("이미 가입된 이메일이거나 유효하지 않은 형식입니다.");
+            const code = error.code || "";
+            if (code === "user_already_exists" || code === "email_exists" || error.message.includes("already registered")) {
+                setMessage("이미 가입된 이메일입니다. 이메일 주소로 로그인하거나 비밀번호 찾기를 이용해 주세요.");
+                setEmailAvailable(false);
+            } else if (code === "email_address_invalid" || error.message.includes("email_address_invalid")) {
+                setMessage("사용할 수 없는 이메일 주소입니다. 다른 이메일을 입력해 주세요.");
+                setEmailAvailable(false);
             } else if (error.message.includes("닉네임")) {
                 setMessage("이미 사용 중인 닉네임입니다. 다른 닉네임을 사용해주세요.");
                 setNicknameAvailable(false);
