@@ -67,6 +67,13 @@ header button:focus-visible {
   height: auto;
 }
 
+/* 폭을 지정해 넣은 그림(공고 카드 등)은 본문보다 좁으니 가운데에 둔다 — 휴대폰에선 어차피 꽉 찬다 */
+.post-content img[width] {
+  display: block;
+  margin-left: auto;
+  margin-right: auto;
+}
+
 .post-content .post-img-broken {
   display: block;
   width: fit-content;
